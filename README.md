@@ -5,9 +5,7 @@
 ## 新增功能
 
 ### 1. 推送到阅读(Legado)
-在原有设备推送（多看、掌阅、文石等）基础上，新增 **阅读App (Legado)** 推送支持。
-- 端口：1122
-- API：`POST /addLocalBook` (multipart)
+在原有设备推送基础上，新增 **阅读App (Legado)** 推送支持（端口 1122）。
 
 ### 2. 批量设置私有/公共
 管理员 → 图书管理 → 勾选多本书 → 点击「设为私有」/「设为公共」
@@ -16,26 +14,19 @@
 
 | 文件 | 说明 |
 |------|------|
-| `talebook-legado.patch` | 所有定制代码的 Git 补丁（248行，9个文件） |
-| `build-talebook-custom.sh` | 一键构建脚本 |
+| `talebook-legado.patch` | 所有定制代码的 Git 补丁（9个文件，108行） |
+| `build-talebook-custom.sh` | 一键构建脚本（含 GitHub 自动备份） |
 
 ## 使用方法
 
 ```bash
-# 首次构建
 ./build-talebook-custom.sh v26.05.19
-
-# 应用补丁后重启容器
 docker tag talebook-custom:legado talebook/talebook:latest
-docker stop talebook && docker rm talebook
-# 然后在 Unraid Docker 页面重新部署
+# Unraid Docker 页面重新部署
 ```
 
-## 更新到上游新版本
+## 自动备份
 
-```bash
-# 改版本号即可
-./build-talebook-custom.sh v26.06.xx
-```
-
-补丁很小（9个文件，108行新增），与上游冲突概率极低。
+- 每次构建后自动推送到 GitHub
+- 每天凌晨 3:00 自动同步
+- 补丁与上游冲突概率极低
