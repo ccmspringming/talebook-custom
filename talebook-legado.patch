@@ -1,0 +1,248 @@
+diff --git a/app/i18n/locales/en-US.json b/app/i18n/locales/en-US.json
+index e6be279..5e314b2 100644
+--- a/app/i18n/locales/en-US.json
++++ b/app/i18n/locales/en-US.json
+@@ -743,6 +743,7 @@
+     "deviceTypeDangdang": "Dangdang Reader",
+     "deviceTypeKindle": "Kindle",
+     "deviceTypePurelibro": "PureLibro",
++    "deviceTypeLegado": "阅读(Legado)",
+     "add": "Add"
+   },
+   "captcha": {
+diff --git a/app/i18n/locales/zh-CN.json b/app/i18n/locales/zh-CN.json
+index 34ef747..2b3caee 100644
+--- a/app/i18n/locales/zh-CN.json
++++ b/app/i18n/locales/zh-CN.json
+@@ -406,7 +406,8 @@
+       "button": {
+         "refresh": "刷新",
+         "autoUpdateBookInfo": "自动更新图书信息...",
+-        "bulkDelete": "批量删除"
++        "bulkDelete": "批量删除",
++    "setPrivate": "设为私有"
+       },
+       "label": {
+         "search": "搜索",
+@@ -763,6 +764,7 @@
+     "deviceTypeDangdang": "当当",
+     "deviceTypeKindle": "Kindle",
+     "deviceTypePurelibro": "PureLibro",
++    "deviceTypeLegado": "阅读(Legado)",
+     "add": "添加"
+   },
+   "captcha": {
+diff --git a/app/pages/admin/books.vue b/app/pages/admin/books.vue
+index e4cafe7..bab530a 100644
+--- a/app/pages/admin/books.vue
++++ b/app/pages/admin/books.vue
+@@ -55,6 +55,19 @@
+                 </v-icon>{{ t('admin.books.button.bulkDelete') }} ({{ books_selected.length
+                 }})
+             </v-btn>
++            <v-btn
++                v-if="books_selected.length > 0"
++                :disabled="loading"
++                variant="outlined"
++                color="warning"
++                class="mr-2"
++                @click="set_scope_selected"
++            >
++                <v-icon start>
++                    mdi-earth-off
++                </v-icon>{{ t('admin.books.button.setPrivate') }} ({{ books_selected.length
++                }})
++            </v-btn>
+             <v-spacer />
+             <v-text-field
+                 v-model="search"
+@@ -644,6 +657,26 @@ const delete_book = (book) => {
+         });
+ };
+ 
++const set_scope_selected = async () => {
++    if (books_selected.value.length === 0) return;
++    const selectedIds = books_selected.value;
++    try {
++        const rsp = await $backend('/admin/book/setscope', {
++            method: 'POST',
++            body: JSON.stringify({ idlist: selectedIds, scope: 'private' }),
++        });
++        if (rsp.err === 'ok') {
++            if ($alert) $alert('success', rsp.msg);
++            books_selected.value = [];
++            refresh();
++        } else {
++            if ($alert) $alert('error', rsp.msg);
++        }
++    } catch (e) {
++        if ($alert) $alert('error', e.message || String(e));
++    }
++};
++
+ const delete_selected_books = () => {
+     if (books_selected.value.length === 0) {
+         snack.value = true;
+diff --git a/app/pages/admin/settings.vue b/app/pages/admin/settings.vue
+index 661c3bf..b098c53 100644
+--- a/app/pages/admin/settings.vue
++++ b/app/pages/admin/settings.vue
+@@ -514,6 +514,7 @@ const deviceTypes = ref([
+     { text: '当当阅读器', value: 'dangdang' },
+     { text: 'Kindle', value: 'kindle' },
+     { text: 'PureLibro', value: 'purelibro' },
++    { text: '阅读(Legado)', value: 'legado' },
+ ]);
+ const deviceSchemas = ref(['http', 'https']);
+ const settings = ref({ FRIENDS: [], SOCIALS: [], DEVICES: [] }); // Init with defaults to avoid v-if errors
+diff --git a/app/pages/book/[bid]/index.vue b/app/pages/book/[bid]/index.vue
+index f216920..70ac7e6 100644
+--- a/app/pages/book/[bid]/index.vue
++++ b/app/pages/book/[bid]/index.vue
+@@ -1243,6 +1243,7 @@ const getDeviceTypeText = (type) => {
+         'dangdang': 'settings.deviceTypeDangdang',
+         'kindle': 'common.kindle',
+         'purelibro': 'settings.deviceTypePurelibro',
++        'legado': 'settings.deviceTypeLegado',
+     };
+     if (keyMap[type]) return t(keyMap[type]) || type;
+     return type;
+@@ -1774,6 +1775,7 @@ onMounted(async () => {
+         { text: t('settings.deviceTypeDangdang'), value: 'dangdang' },
+         { text: t('common.kindle') || 'Kindle', value: 'kindle' },
+         { text: t('settings.deviceTypePurelibro') || 'PureLibro', value: 'purelibro' },
++        { text: t('settings.deviceTypeLegado') || '阅读(Legado)', value: 'legado' },
+     ];
+     await loadDevices();
+ });
+diff --git a/app/pages/user/detail.vue b/app/pages/user/detail.vue
+index c7a1e43..4819ae0 100644
+--- a/app/pages/user/detail.vue
++++ b/app/pages/user/detail.vue
+@@ -420,6 +420,7 @@ onMounted(() => {
+         { text: t('settings.deviceTypeDangdang'), value: 'dangdang' },
+         { text: t('common.kindle') || 'Kindle', value: 'kindle' },
+         { text: 'PureLibro', value: 'purelibro' },
++        { text: '阅读(Legado)', value: 'legado' },
+     ];
+ 
+     $backend('/user/info?detail=1')
+diff --git a/webserver/handlers/admin.py b/webserver/handlers/admin.py
+index c79165f..5cb2a47 100755
+--- a/webserver/handlers/admin.py
++++ b/webserver/handlers/admin.py
+@@ -1040,6 +1040,40 @@ class AdminBookConvert(BaseHandler):
+         return {"err": "ok", "msg": _("Kindle转EPUB任务已启动，右上角可以查看进度")}
+ 
+ 
++class AdminBookSetScope(BaseHandler):
++    @js
++    @is_admin
++    def post(self):
++        req = tornado.escape.json_decode(self.request.body)
++        idlist = req.get("idlist", [])
++        scope = req.get("scope", "private")
++        if scope not in ("public", "private"):
++            return {"err": "params.error", "msg": _("scope参数错误")}
++        if not isinstance(idlist, list) or not idlist:
++            return {"err": "params.error", "msg": _("idlist必须是数组")}
++        succeed = 0
++        for bid in idlist:
++            if not isinstance(bid, int):
++                return {"err": "params.error.idlist", "msg": _("idlist必须是整数数组")}
++            try:
++                item = self.session.query(Item).filter(Item.book_id == bid).first()
++                if item:
++                    item.scope = scope
++                else:
++                    item = Item()
++                    item.book_id = bid
++                    item.scope = scope
++                    try:
++                        item.create_time = self.cache.field_for("timestamp", bid)
++                    except Exception:
++                        item.create_time = datetime.datetime.now()
++                    self.session.add(item)
++                succeed += 1
++            except Exception as e:
++                logging.error("set book %d scope failed: %s" % (bid, e))
++        self.session.commit()
++        return {"err": "ok", "msg": _("已成功将 %(count)d 本书设为 %(scope)s") % {"count": succeed, "scope": _("私有") if scope == "private" else _("公共")}}
++
+ def routes():
+     return [
+         (r"/api/admin/ssl", AdminSSL),
+@@ -1057,6 +1091,7 @@ def routes():
+         (r"/api/admin/opds/import/failed", AdminOPDSImportFailedList),
+         (r"/api/admin/opds/import/retry", AdminOPDSImportRetry),
+         (r"/api/admin/opds/sources", AdminOpdsSources),
++        (r"/api/admin/book/setscope", AdminBookSetScope),
+         (r"/api/admin/trash/size", AdminTrashSize),
+         (r"/api/admin/trash/clear", AdminTrashClear),
+     ]
+diff --git a/webserver/handlers/book.py b/webserver/handlers/book.py
+index 816ce7c..646911f 100755
+--- a/webserver/handlers/book.py
++++ b/webserver/handlers/book.py
+@@ -1292,7 +1292,7 @@ class BookSendToDevice(BaseHandler):
+                 return {"err": "params.missing", "msg": _("设备类型和设备地址不能为空")}
+ 
+         # 支持的设备类型
+-        supported_types = ["duokan", "ireader", "hanwang", "boox", "dangdang", "kindle", "purelibro"]
++        supported_types = ["duokan", "ireader", "hanwang", "boox", "dangdang", "kindle", "purelibro", "legado"]
+         if device_type not in supported_types:
+             return {"err": "device.unsupported", "msg": _("不支持的设备类型: %s") % device_type}
+ 
+@@ -1363,6 +1363,7 @@ class BookSendToDevice(BaseHandler):
+                 HanwangUploader,
+                 IReaderUploader,
+                 PureLibroUploader,
++                LegadoUploader,
+             )
+ 
+             uploader_map = {
+@@ -1372,6 +1373,7 @@ class BookSendToDevice(BaseHandler):
+                 "boox": BooxUploader,
+                 "dangdang": DangdangUploader,
+                 "purelibro": PureLibroUploader,
++                "legado": LegadoUploader,
+             }
+ 
+             uploader_class = uploader_map.get(device_type)
+diff --git a/webserver/plugins/sending/uploader.py b/webserver/plugins/sending/uploader.py
+index d3cb38b..973d707 100644
+--- a/webserver/plugins/sending/uploader.py
++++ b/webserver/plugins/sending/uploader.py
+@@ -225,3 +225,32 @@ class PureLibroUploader(BaseUploader):
+ 
+     def default_port(self):
+         return 80
++
++
++class LegadoUploader(BaseUploader):
++    """阅读App (Legado) 上传器"""
++    def get_upload_url(self, base_url):
++        if not base_url.endswith("/"):
++            base_url += "/"
++        return base_url + "addLocalBook"
++    def upload(self, server_url):
++        try:
++            upload_url = self.get_upload_url(server_url)
++            with open(self.file_path, "rb") as file:
++                files = {
++                    "fileName": (None, self.filename),
++                    "fileData": (self.filename, file, self.content_type),
++                }
++                response = requests.post(upload_url, files=files, timeout=self.timeout)
++                response.raise_for_status()
++                try:
++                    result = response.json()
++                    if result.get("isSuccess") or result.get("code") == 0:
++                        return {"success": True, "data": result}
++                    return {"success": False, "error_type": "other", "message": result.get("errorMsg", "Unknown error"), "response_text": response.text}
++                except Exception:
++                    return {"success": True, "data": response.text}
++        except Exception as e:
++            return self.handle_exception(e, server_url)
++    def default_port(self):
++        return 1122
